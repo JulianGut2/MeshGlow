@@ -19,8 +19,7 @@ def display_device(device, advertisement) -> None:
     print(f"Service: {advertisement.service_uuids}")
     print(f"Manufacturer: {advertisement.manufacturer_data}")
     print(f"RSSI: {advertisement.rssi} dBm")
-        # Readability line
-    print(f"-" * 50)
+    print("-" * 50)
 
 
 async def discover_mesh_devices():

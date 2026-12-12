@@ -4,7 +4,7 @@ from bleak import BleakClient, BleakScanner
 from scan import MESH_PROXY_UUID
 from bleak.exc import BleakError
 
-# ESTABLISHING CONSTANTS FOR THE BULBS
+# Mesh Proxy characteristics and the bulb I use for connection tests
 MESH_DATA_IN = "00002add-0000-1000-8000-00805f9b34fb"
 MESH_DATA_OUT = "00002ade-0000-1000-8000-00805f9b34fb"
 BULB_ADDRESS = "B0:CE:18:BC:26:01"
