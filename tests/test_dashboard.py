@@ -1,5 +1,6 @@
 # Exercise button routing without opening a window or switching real bulbs.
 import asyncio
+import threading
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
@@ -49,6 +50,9 @@ def ui():
     panel.buttons = []
     panel.busy = False
     panel.pending_colors = {}
+    panel.party_stop = None
+    panel.after_party = None
+    panel.party_button = Mock()
     return panel
 
 
@@ -83,3 +87,60 @@ def test_custom_picker_cancel_and_confirm(ui):
         ui.worker.commands.put.assert_not_called()
         ui.choose()
         ui.worker.commands.put.assert_called_once_with((ALL, "color", "#ABCDEF"))
+
+
+def test_party_staggers_colors_and_skips_off_bulbs():
+    stop = threading.Event()
+    lights = {n: AsyncMock() for n in ALL}
+    for n in ALL:
+        lights[n].status.return_value = n != 2
+    colors = []
+
+    def report(kind, *values):
+        if kind == "state" and values[1] != "Off":
+            colors.append(values)
+            if len(colors) == 3:
+                stop.set()
+
+    with patch("dashboard.asyncio.sleep", new_callable=AsyncMock):
+        asyncio.run(run_command(lights, ALL, "party", stop, report))
+    assert [n for n, _ in colors] == [1, 3, 1]
+    assert len({color for _, color in colors}) == 3
+    lights[2].send_hsl.assert_not_awaited()
+    for n in (1, 3):
+        for call in lights[n].send_hsl.await_args_list:
+            assert call.args[0] == 32768
+
+
+def test_party_all_off():
+    lights = {n: AsyncMock() for n in ALL}
+    for light in lights.values():
+        light.status.return_value = False
+    message = asyncio.run(run_command(lights, ALL, "party", threading.Event(), Mock()))
+    assert "Turn on" in message
+    for light in lights.values():
+        light.send_hsl.assert_not_awaited()
+
+
+@pytest.mark.parametrize("action", ["color", "off", "stop"])
+def test_party_manual_override(ui, action):
+    ui.root = Mock()
+    ui.toggle_party()
+    stop = ui.party_stop
+    assert not stop.is_set()
+    if action == "color":
+        ui.select("#CE1141")
+    elif action == "off":
+        ui.send("off", ALL)
+    else:
+        ui.toggle_party()
+    assert stop.is_set()
+    ui.worker.events.empty.side_effect = [False, True]
+    ui.worker.events.get.return_value = ("done", "Stopped")
+    ui.poll()
+    assert ui.party_stop is None
+    if action == "stop":
+        assert not ui.busy
+        assert ui.worker.commands.put.call_count == 1
+    else:
+        ui.worker.commands.put.assert_called_with((ALL, action, "#CE1141" if action == "color" else None))

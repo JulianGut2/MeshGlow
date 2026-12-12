@@ -59,10 +59,13 @@ class Light:
     async def color_status(self) -> tuple[int, int, int]:
         return await self._hsl(HSL_GET)
 
-    async def set_hsl(self, lightness: int, hue: int, saturation: int):
+    async def send_hsl(self, lightness: int, hue: int, saturation: int):
         self.tid = (self.tid + 1) % 256
         payload = struct.pack("<HHHB", lightness, hue, saturation, self.tid)
-        await self._hsl(HSL_SET + payload)
+        return await self._hsl(HSL_SET + payload)
+
+    async def set_hsl(self, lightness: int, hue: int, saturation: int):
+        await self.send_hsl(lightness, hue, saturation)
         for _ in range(3):
             await asyncio.sleep(0.5)
             actual = await self.color_status()

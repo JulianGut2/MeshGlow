@@ -17,6 +17,12 @@ pending color wins for each bulb. Allow time for Bluetooth acknowledgements.
 A color change sets lightness too. Turn on any off bulbs first.
 Power buttons work independently of the color target.
 
+Party Mode cycles vivid colors across all powered bulbs, regardless of the
+color target. It leaves off bulbs alone. Each bulb changes about once a second
+plus Bluetooth latency. Press Stop Party to hold the last colors. Manual power,
+Refresh or a new color also stops the effect after the current request.
+Closing the dashboard stops the cycle.
+
 Refresh reads the current power states. The dashboard reuses the proxy
 for up to a minute of idle time. Close it before using the CLI.
 

@@ -29,7 +29,42 @@ def hue_hex(degrees):
     return "#" + "".join(f"{round(channel * 255):02X}" for channel in rgb)
 
 
+async def party_mode(lights, targets, stop, report):
+    # Start each powered bulb a third of a turn apart on the color wheel.
+    active = []
+    for n in targets:
+        if stop.is_set():
+            return "Party stopped."
+        if await lights[n].status():
+            active.append(n)
+        else:
+            report("state", n, "Off")
+    if not active:
+        return "Turn on a bulb before starting Party Mode."
+
+    report("progress", "Party Mode is running. Pick a color or press Stop to finish.")
+    angle = 0
+    while not stop.is_set():
+        for index, n in enumerate(active):
+            if stop.is_set():
+                break
+            hue = (angle + index * 360 // len(active)) % 360
+            # Keep lightness constant and wait for each Mesh acknowledgement.
+            # Skip the extra readback used for a static color.
+            await lights[n].send_hsl(32768, round(hue * 65535 / 360), 65535)
+            report("state", n, f"On   {hue_hex(hue)}")
+            # Spread the changes across the room without queuing stale frames.
+            for _ in range(18 // len(active)):
+                if stop.is_set():
+                    break
+                await asyncio.sleep(0.05)
+        angle = (angle + 137) % 360
+    return "Party stopped. Bulbs keep their last color."
+
+
 async def run_command(lights, targets, action, color, report):
+    if action == "party":
+        return await party_mode(lights, targets, color, report)
     # Wait for each reply so one missed bulb doesn't hide the other results.
     failed = []
     for number in targets:
@@ -125,6 +160,8 @@ class Dashboard:
         self.target = tk.IntVar(value=0)
         self.busy = False
         self.pending_colors = {}
+        self.party_stop = None
+        self.after_party = None
         body = tk.Frame(root, bg=BG, padx=24, pady=18)
         body.pack()
         head = tk.Frame(body, bg=BG)
@@ -149,6 +186,11 @@ class Dashboard:
             for action in ("off", "on"):
                 self.button(row, action.title(), lambda a=action, i=n: self.send(a, (i,)),
                             width=6).pack(side="right", padx=(8, 0))
+
+        self.party_button = self.button(
+            body, "Party Mode", self.toggle_party, "#7145D6"
+        )
+        self.party_button.pack(fill="x", pady=(0, 12), ipady=3)
 
         picker = self.card(body)
         self.label(picker, "Color target", 10, MUTED).pack(anchor="w", pady=(0, 4))
@@ -229,6 +271,8 @@ class Dashboard:
                                     fill=code, tags="cursor")
 
         if not preview_only:
+            if self.party_stop is not None:
+                self.stop_party()
             number = self.target.get()
             # Keep only the latest choice per bulb while Bluetooth is busy.
             for bulb in ((number,) if number else ALL):
@@ -244,7 +288,27 @@ class Dashboard:
             del self.pending_colors[number]
         self.send("color", targets, color)
 
+    def toggle_party(self):
+        if self.party_stop is not None:
+            self.stop_party()
+        elif not self.busy:
+            self.busy = True
+            self.party_stop = threading.Event()
+            self.party_button.config(text="Stop Party", bg="#AE3060")
+            self.info.config(text="Starting Party Mode...")
+            self.worker.commands.put((ALL, "party", self.party_stop))
+
+    def stop_party(self):
+        self.party_stop.set()
+        self.info.config(text="Stopping Party Mode...")
+        for btn in self.buttons:
+            btn.config(state="disabled")
+
     def send(self, action, targets, color=None):
+        if self.party_stop is not None:
+            self.after_party = (action, targets, color)
+            self.stop_party()
+            return
         if self.busy:
             return
         self.busy = True
@@ -263,7 +327,15 @@ class Dashboard:
                 self.info.config(text=args[0], wraplength=450, justify="left")
                 if kind == "done":
                     self.busy = False
-                    self.send_pending()
+                    if self.party_stop is not None:
+                        self.party_stop = None
+                        self.party_button.config(text="Party Mode", bg="#7145D6")
+                    if self.after_party:
+                        command = self.after_party
+                        self.after_party = None
+                        self.send(*command)
+                    else:
+                        self.send_pending()
                     if self.busy:
                         continue
                     for btn in self.buttons:
@@ -271,6 +343,8 @@ class Dashboard:
         self.root.after(80, self.poll)
 
     def close(self):
+        if self.party_stop is not None:
+            self.party_stop.set()
         self.worker.stop()
         self.root.destroy()
 
