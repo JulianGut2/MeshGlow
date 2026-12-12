@@ -4,6 +4,22 @@ Control three configured Bluetooth Mesh lights from Windows 11 with Python 3.13.
 The CLI defaults to a status query. Each run waits for an authenticated beacon,
 discovers a proxy and checks each reply. Bulbs 1, 2 and 3 use 0x0003, 0x0007 and 0x000B respectively.
 
+## Desktop dashboard
+
+Run `.\.venv\Scripts\python.exe dashboard.py` in PowerShell. Tkinter ships
+with the Windows Python installer. The dashboard checks power on startup.
+Use the On and Off buttons beside a bulb or All on and All off for the room.
+
+Choose a color target first. Click or drag the spectrum, click a team preset
+or White, or confirm a Custom color to send it immediately. Changing the
+target alone leaves the lights unchanged. During rapid changes the latest
+pending color wins for each bulb. Allow time for Bluetooth acknowledgements.
+A color change sets lightness too. Turn on any off bulbs first.
+Power buttons work independently of the color target.
+
+Refresh reads the current power states. The dashboard reuses the proxy
+for up to a minute of idle time. Close it before using the CLI.
+
 ## Run on the configured desktop
 
 From the project directory in PowerShell, use the existing virtual environment.
