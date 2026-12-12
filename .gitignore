@@ -224,3 +224,6 @@ __marimo__/
 
 # Local project notes
 /docs/PROJECT_CONTEXT.md
+
+# Private Bluetooth Mesh network export
+/config/nrf_mesh_network.json
