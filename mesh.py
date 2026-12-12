@@ -22,7 +22,8 @@ LOG = logging.getLogger(__name__)
 
 
 class MeshError(Exception):
-    # A missing prerequisite or incomplete Mesh exchange.
+    # Handle a failed Mesh request separately from a Bluetooth error.
+    pass
 
 
 class State:
@@ -48,9 +49,9 @@ class State:
     def reserve(self) -> bytes:
         with closing(self.connect()) as db, db:
             row = db.execute(
-                """UPDATE controller SET seq=seq+1
-                   WHERE src=? AND iv=? AND seq BETWEEN 0 AND 16777214
-                   RETURNING seq""", (p.CONTROLLER_ADDRESS, self.iv)
+                "UPDATE controller SET seq=seq+1 "
+                "WHERE src=? AND iv=? AND seq BETWEEN 0 AND 16777214 "
+                "RETURNING seq", (p.CONTROLLER_ADDRESS, self.iv)
             ).fetchone()
             if not row:
                 raise MeshError("Controller state changed or sequence exhausted.")
@@ -60,12 +61,12 @@ class State:
     def fresh(self, source: int, seq: int) -> bool:
         # Reject repeated authenticated application responses across runs.
         with closing(self.connect()) as db, db:
-            db.execute("""CREATE TABLE IF NOT EXISTS mesh_rx
-                          (src INTEGER PRIMARY KEY, iv INTEGER, seq INTEGER)""")
+            db.execute("CREATE TABLE IF NOT EXISTS mesh_rx "
+                       "(src INTEGER PRIMARY KEY, iv INTEGER, seq INTEGER)")
             return db.execute(
-                """INSERT INTO mesh_rx VALUES (?,?,?)
-                   ON CONFLICT(src) DO UPDATE SET iv=excluded.iv, seq=excluded.seq
-                   WHERE (excluded.iv, excluded.seq) > (mesh_rx.iv, mesh_rx.seq)""",
+                "INSERT INTO mesh_rx VALUES (?,?,?) "
+                "ON CONFLICT(src) DO UPDATE SET iv=excluded.iv, seq=excluded.seq "
+                "WHERE (excluded.iv, excluded.seq) > (mesh_rx.iv, mesh_rx.seq)",
                 (source, self.iv, seq)
             ).rowcount == 1
 
@@ -122,7 +123,7 @@ class Codec:
         return self.wrap(b"\x05" + seq + src, dst + self.akf_aid + body)
 
     def decode(self, packet: bytes, proxy=False):
-        """Authenticate both layers before exposing an application response."""
+        # Check both layers before using the reply.
         if len(packet) < 14 or packet[:1] != self.network:
             return None
         header = self.mask(packet[1:7], packet[7:])
@@ -143,7 +144,7 @@ class Codec:
 
 
 async def verify_network(codec: Codec):
-    """Listen for a signed Secure Network Beacon without transmitting."""
+    # Check the live IV index before sending anything.
     from winrt.windows.devices.bluetooth.advertisement import BluetoothLEAdvertisementWatcher
     from winrt.windows.storage.streams import DataReader
 
@@ -172,7 +173,7 @@ async def verify_network(codec: Codec):
 
 
 class Proxy:
-    """One request at a time over a connected GATT proxy."""
+    # Wait for each reply before sending the next request.
 
     def __init__(self, client, codec: Codec, state: State):
         self.client = client
